@@ -76,3 +76,33 @@
   .adm-compact-list summary small {display:block;margin-left:1.25em;color:var(--muted)}
   .adm-compact-list details>p,.adm-compact-list .adm-toolbar {padding-inline:8px}
 }
+
+.c-app .adm-heading .adm-page-options {margin:0}
+.adm-page-options summary {min-height:0;padding:6px 0}
+.adm-page-options .adm-toolbar {margin-top:8px}
+.adm-heading h1,.adm-main h2,.adm-main h3 {font-family:inherit;letter-spacing:normal}
+.adm-main .adm-record {display:grid;gap:3px;padding:8px 0;border-bottom:1px solid var(--line)}
+.adm-record-name {text-align:left;min-height:44px;color:var(--accent);font-weight:600;overflow-wrap:anywhere}
+.adm-toolbar label:has(select) {display:grid;gap:4px;min-width:0}
+.c-app .adm-shell {font-family:Inter,system-ui,sans-serif}
+.c-app .adm-shell :is(h1,h2,h3,button,input,select,textarea,summary,label) {font-family:inherit}
+.c-app .adm-shell .adm-group-toggle {text-transform:none;font-variant:normal;letter-spacing:normal;font-size:14px}
+.c-app .adm-shell .c-button {background:var(--panel);border-color:var(--line);color:var(--text);box-shadow:none}
+.c-app .adm-shell .c-primary {background:var(--accent);color:var(--bg);box-shadow:none}
+.adm-global-search input {width:100%}
+.adm-heading h1 {width:auto;margin-right:auto}
+
+.adm-skills [hidden] {display:none}
+.adm-skills .adm-skill-layout {display:block}
+.adm-skill-searchbar {display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+.adm-skill-searchbar input {flex:1 1 190px}
+.adm-skill-tools summary {padding-block:8px}
+.c-app .adm-skill-list .adm-skill-tools {margin:0}
+.adm-result-count {font-size:13px;color:var(--muted)}
+.adm-skill-editor {max-width:720px;margin-inline:auto;width:100%}
+.adm-skill-editor h2 {margin:12px 0 20px}
+.adm-skill-editor h2:focus {outline:none}
+.adm-skill-open .adm-skill-excerpt {display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;color:var(--text);font-size:14px}
+.adm-skills .adm-skill-open {gap:4px}
+.adm-editor-controls {position:sticky;top:0;z-index:2;display:flex;justify-content:space-between;align-items:center;gap:12px;padding:6px 0;background:var(--bg);border-bottom:1px solid var(--line)}
+.adm-skill-editor h2 {scroll-margin-top:64px}

@@ -170,24 +170,13 @@ export default function Catalog({
         : selected?.kind === "skill"
           ? [...families]
           : [];
-  function categoryActions(c: Category) {
-    return <>
-      <button onClick={() => setSelected({ ...c })}>
-        Configurer
-      </button>
-      <button
-        onClick={() => {
-          setSelected({
-            ...c,
-            id: crypto.randomUUID(),
-            name: c.name + " (copie)",
-            archived: false,
-          });
-        }}
-      >
-        Dupliquer
-      </button>
-    </>;
+  function duplicateCategory(c: Category) {
+    setSelected({
+      ...c,
+      id: crypto.randomUUID(),
+      name: c.name + " (copie)",
+      archived: false,
+    });
   }
   return (
     <>
@@ -610,17 +599,9 @@ export default function Catalog({
                       ? "Enregistrement…"
                       : "Enregistrer l’identité"}
                   </button>
-                  <button
-                    type="button"
-                    className="c-button"
-                    disabled={busy || importingIcon}
-                    onClick={() => {
-                      if (confirm("Abandonner cette édition ?"))
-                        setSelected(null);
-                    }}
-                  >
-                    Annuler
-                  </button>
+                  {original && <button type="button" disabled={busy || saving || importingIcon} onClick={() => {
+                    if (!changed || confirm("Créer une copie à partir des modifications et quitter cet original ?")) duplicateCategory(selected);
+                  }}>Dupliquer</button>}
                 </div>
               </fieldset>
             </form>
@@ -677,10 +658,10 @@ export default function Catalog({
           />
           <div className={narrow ? "adm-compact-list" : "adm-table"}>
             {narrow ? categories.map(c=>(
-              <details key={c.id}><summary><strong>{c.name}</strong><small>{c.available ? "Disponible" : "Masquée"} · Associations · {count(c)}</small></summary>
-                <p>{labels[c.kind]} · Ordre {c.order}</p>
-                <div className="adm-toolbar">{categoryActions(c)}</div>
-              </details>
+              <article className="adm-record" key={c.id}>
+                <button className="adm-record-name" onClick={() => setSelected({ ...c })}>{c.name}</button>
+                <small>{labels[c.kind]} · {c.available ? "Disponible" : "Masquée"} · {count(c)} association(s) · Ordre {c.order}</small>
+              </article>
             )) : <table>
               <thead>
                 <tr>
@@ -689,7 +670,6 @@ export default function Catalog({
                   <th>Ordre</th>
                   <th>Associations</th>
                   <th>Disponibilité</th>
-                  <th>Actions</th>
                 </tr>
               </thead>
               <tbody>
@@ -711,15 +691,12 @@ export default function Catalog({
                       ) : (
                         <span style={{ color: c.color }}>{c.icon}</span>
                       )}{" "}
-                      {c.name}
+                      <button onClick={() => setSelected({ ...c })}>{c.name}</button>
                     </td>
                     <td>{labels[c.kind]}</td>
                     <td>{c.order}</td>
                     <td>{count(c)}</td>
                     <td>{c.available ? "Disponible" : "Masquée"}</td>
-                    <td>
-                      {categoryActions(c)}
-                    </td>
                   </tr>
                 ))}
               </tbody>

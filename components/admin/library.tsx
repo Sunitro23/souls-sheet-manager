@@ -1,7 +1,7 @@
 "use client";
 import { useIsMobile } from "../../hooks/use-mobile";
 import { useRememberedValue } from "./preferences";
-import type { AdminCommon, Perform } from "./types";
+import type { AdminCommon, AdminCharacter, Perform } from "./types";
 import { useEffect, useState } from "react";
 import { entry, type Entry } from "../../lib/rules";
 import { categoryFor } from "../../lib/campaign-settings";
@@ -17,7 +17,8 @@ export default function Library({
   initialQuery = "",
   target,
   onNavigate,
-}: AdminCommon & { magic: boolean; perform: Perform; initialQuery?: string }) {
+  onOpenCharacter,
+}: AdminCommon & { magic: boolean; perform: Perform; onOpenCharacter: (character: AdminCharacter) => void; initialQuery?: string }) {
   const narrow = useIsMobile(850);
   const field = magic ? "spells" : "inventory";
   const prefix = `${storageKey}:library:${field}`;
@@ -83,33 +84,20 @@ export default function Library({
           (r.item.categoryId ?? categoryFor(workspace.settings, r.item)?.id) ===
             kind),
     );
-  function itemActions(ownerId: string, item: Entry) {
-    return <>
-      <button
-        onClick={() => {
-          setCharacterId(ownerId);
-          setDraft(structuredClone(item));
-          setPreview(false);
-        }}
-      >
-        Modifier
-      </button>
-      <button
-        onClick={() => {
-          setCharacterId(ownerId);
-          setDraft({
-            ...structuredClone(item),
-            id: crypto.randomUUID(),
-            name: item.name.slice(0, 90) + " (copie)",
-            equipped: false,
-            memorized: false,
-            archived: false,
-          });
-        }}
-      >
-        Dupliquer
-      </button>
-    </>;
+  function editItem(ownerId: string, item: Entry) {
+    setCharacterId(ownerId);
+    setDraft(structuredClone(item));
+    setPreview(false);
+  }
+  function duplicate(ownerId: string, item: Entry) {
+    editItem(ownerId, {
+      ...item,
+      id: crypto.randomUUID(),
+      name: item.name.slice(0, 90) + " (copie)",
+      equipped: false,
+      memorized: false,
+      archived: false,
+    });
   }
   function save(item: Entry) {
     if (!character) return;
@@ -131,34 +119,12 @@ export default function Library({
   }
   return (
     <>
-      <p className="c-muted">
-        Contenus de tous les personnages de la campagne. Chaque création est
-        rattachée à un personnage.
-      </p>
-      <div className="adm-toolbar">
-        <select
-          aria-label="Personnage destinataire"
-          value={character?.id ?? ""}
-          disabled={!!original || busy}
-          onChange={(e) => setCharacterId(e.target.value)}
-        >
-          {workspace.characters.map((c) => (
-            <option key={c.id} value={c.id}>
-              {c.name}
-            </option>
-          ))}
-        </select>
+      {!draft && <div className="adm-toolbar">
         <button
           className="c-primary"
           disabled={!character || busy}
           onClick={() => {
-            if (
-              changed &&
-              !confirm(
-                "Abandonner cette édition pour créer un nouveau contenu ?",
-              )
-            )
-              return;
+            if (owner) setCharacterId(owner);
             setPreview(false);
             setDraft(entry("", magic ? "spell" : "weapon"));
           }}
@@ -172,21 +138,70 @@ export default function Library({
         >
           {archived ? "Contenus actifs" : "Archives"}
         </button>
-      </div>
+      </div>}
       {!workspace.characters.length && (
         <p>Créez d’abord un personnage depuis l’accueil de campagne.</p>
       )}
       {draft && character ? (
         <>
           <div className="adm-toolbar">
+            {original ? (
+              <button disabled={busy} onClick={() => onOpenCharacter(character)}>Fiche de {character.name}</button>
+            ) : (
+              <label>Attribuer à
+                <select
+                  aria-label="Personnage destinataire"
+                  value={character?.id ?? ""}
+                  disabled={!!original || busy}
+                  onChange={(e) => setCharacterId(e.target.value)}
+                >
+                  {workspace.characters.map((c) => (
+                    <option key={c.id} value={c.id}>
+                      {c.name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
+
+            <button className="c-button" onClick={() => setPreview(!preview)}>
+              {preview ? "Revenir à l’édition" : "Aperçu du brouillon"}
+            </button>
             <button
               className="c-button"
-              onClick={() =>
-                onNavigate?.({ page: "characters", selected: character.id })
-              }
+              onClick={() => {
+                if (!changed || confirm("Abandonner cette édition ?")) {
+                  setDraft(null);
+                }
+              }}
             >
-              Ouvrir le personnage propriétaire
+              {changed ? "Annuler" : "Retour à la liste"}
             </button>
+          </div>
+          {preview ? (
+            <ItemDetails
+              item={draft}
+              character={character}
+              tree={workspace.tree}
+            />
+          ) : (
+            <ItemForm
+              item={draft}
+              admin
+              character={character}
+              busy={busy}
+              existing={
+                character?.[field].some((i) => i.id === draft.id) ?? false
+              }
+              onChange={(i) => {
+                setDraft(i);
+              }}
+              onSave={() => save(draft)}
+            />
+          )}
+          <details key={draft.id} className="adm-library-settings">
+            <summary>Autres actions</summary>
+            <div className="adm-toolbar">
             <button
               className="c-button"
               onClick={() =>
@@ -203,62 +218,32 @@ export default function Library({
             >
               Gérer {magic ? "l’école magique" : "la catégorie"}
             </button>
-            <button className="c-button" onClick={() => setPreview(!preview)}>
-              Prévisualiser côté joueur
-            </button>
-            <button
-              className="c-button"
-              onClick={() => {
-                if (!changed || confirm("Abandonner cette édition ?")) {
-                  setDraft(null);
-                }
-              }}
-            >
-              Annuler
-            </button>
-          </div>
-          {preview ? (
-            <ItemDetails
-              item={draft}
-              character={character}
-              tree={workspace.tree}
-            />
-          ) : (
-            <ItemForm
-              item={draft}
-              sectionNavigation
-              character={character}
-              busy={busy}
-              existing={
-                character?.[field].some((i) => i.id === draft.id) ?? false
-              }
-              onChange={(i) => {
-                setDraft(i);
-              }}
-              onSave={() => save(draft)}
-            />
-          )}
-          {character?.[field].some((i) => i.id === draft.id) && (
-            <button
-              className="c-button"
-              disabled={busy}
-              onClick={() => {
-                if (
-                  confirm(
-                    `${draft.archived ? "Restaurer" : "Archiver"} ce contenu ?`,
-                  )
-                )
-                  save({
-                    ...draft,
-                    archived: !draft.archived,
-                    equipped: false,
-                    memorized: false,
-                  });
-              }}
-            >
-              {draft.archived ? "Restaurer" : "Archiver"}
-            </button>
-          )}
+              {original && <button className="c-button" disabled={busy} onClick={() => {
+                if (!changed || confirm("Créer une copie à partir des modifications et quitter cet original ?")) duplicate(character.id, draft);
+              }}>Dupliquer {magic ? "le sort" : "l’objet"}</button>}
+              {original && (
+                <button
+                  className="c-button"
+                  disabled={busy}
+                  onClick={() => {
+                    if (
+                      confirm(
+                        `${draft.archived ? "Restaurer" : "Archiver"} ce contenu ?`,
+                      )
+                    )
+                      save({
+                        ...draft,
+                        archived: !draft.archived,
+                        equipped: false,
+                        memorized: false,
+                      });
+                  }}
+                >
+                  {draft.archived ? "Restaurer" : "Archiver"}
+                </button>
+              )}
+            </div>
+          </details>
         </>
       ) : (
         <>
@@ -303,11 +288,10 @@ export default function Library({
           </div>
           <div className={narrow ? "adm-compact-list" : "adm-table"}>
             {narrow ? rows.map(({item,character: c}) => (
-              <details key={c.id + item.id}>
-                <summary><strong>{item.name}</strong><small>{[c.name, item.damage, magic && `${item.mana} FP · ${item.end} END`].filter(Boolean).join(" · ")}</small></summary>
-                <p>{[itemTypes[item.type], categoryFor(workspace.settings,item)?.name || item.category || item.school, magic && `Rang ${item.rank}`].filter(Boolean).join(" · ")}</p>
-                <div className="adm-toolbar">{itemActions(c.id,item)}<button onClick={()=>onNavigate?.({page:"characters",selected:c.id})}>Voir {c.name}</button></div>
-              </details>
+              <article className="adm-record" key={c.id + item.id}>
+                <button className="adm-record-name" onClick={() => editItem(c.id, item)}>{item.name}</button>
+                <small>{[c.name, itemTypes[item.type], categoryFor(workspace.settings,item)?.name || item.category || item.school, item.damage, magic && `Rang ${item.rank} · ${item.mana} FP · ${item.end} END`].filter(Boolean).join(" · ")}</small>
+              </article>
             )) : <table>
               <thead>
                 <tr>
@@ -316,13 +300,12 @@ export default function Library({
                   <th>Catégorie</th>
                   <th>Personnage</th>
                   <th>Statistiques</th>
-                  <th>Actions</th>
                 </tr>
               </thead>
               <tbody>
                 {rows.map(({ item, character: c }) => (
                   <tr key={`${c.id}:${item.id}`}>
-                    <td>{item.name}</td>
+                    <td><button onClick={() => editItem(c.id, item)}>{item.name}</button></td>
                     <td>{itemTypes[item.type]}</td>
                     <td>
                       {categoryFor(workspace.settings, item)?.name ??
@@ -331,9 +314,7 @@ export default function Library({
                     </td>
                     <td>
                       <button
-                        onClick={() =>
-                          onNavigate?.({ page: "characters", selected: c.id })
-                        }
+                        onClick={() => onOpenCharacter(c)}
                       >
                         {c.name}
                       </button>
@@ -343,9 +324,6 @@ export default function Library({
                       {magic
                         ? ` · Rang ${item.rank} · ${item.mana} FP · ${item.end} END`
                         : ""}
-                    </td>
-                    <td>
-                      {itemActions(c.id,item)}
                     </td>
                   </tr>
                 ))}

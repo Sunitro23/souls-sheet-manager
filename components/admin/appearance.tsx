@@ -84,7 +84,7 @@ export default function AppearanceEditor({
             <p>Une arme forgée au cœur des braises.</p>
           </article>
         </div>
-        <button className="c-primary">Exemple de bouton</button>
+        <span className="c-primary">Exemple de bouton</span>
         <p className="c-muted">
           Le contraste est vérifié à l’enregistrement. Ces styles ne changent ni
           les dégâts ni les coûts.

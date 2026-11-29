@@ -1,5 +1,4 @@
 "use client";
-import { useIsMobile } from "../../hooks/use-mobile";
 import type { Workspace, AdminCharacter } from "./types";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { workspaceCall as api } from "../../lib/workspace-client";
@@ -15,12 +14,10 @@ import {
   Users,
   Settings,
   Database,
-  Search,
   Home,
   PanelLeftClose,
   PanelLeftOpen,
   ChevronDown,
-  Plus,
   Star,
 } from "lucide-react";
 import {
@@ -70,7 +67,6 @@ export default function Administration({
   initialPage?: string;
   onHome: (fromHistory?: boolean) => void;
 }) {
-  const narrow = useIsMobile(850);
   const [playerPreview, setPlayerPreview] = useState(false);
   const [previewId, setPreviewId] = useState(workspace.characters[0]?.id ?? "");
   const [target, setTarget] = useState<Destination>({ page: "overview" });
@@ -86,7 +82,7 @@ export default function Administration({
   const [prefs, setPrefs] = useState<Preferences>({
       page: isAdminPage(initialPage) ? initialPage : "overview",
       collapsed: false,
-      openGroups: groups.map((group) => group.id),
+      openGroups: [],
       favorites: [],
       blocks,
       hidden: [],
@@ -95,6 +91,7 @@ export default function Administration({
     }),
     [loaded, setLoaded] = useState(false),
     [menu, setMenu] = useState(false),
+    [favoritesOpen, setFavoritesOpen] = useState(true),
     [search, setSearch] = useState(""),
     [dirty, setDirty] = useState(false),
     [busy, setBusy] = useState(false),
@@ -296,13 +293,17 @@ export default function Administration({
       if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "k") {
         event.preventDefault();
         setPlayerPreview(false);
-        if (window.matchMedia("(max-width:850px)").matches) setMenu(true);
-        requestAnimationFrame(() => searchInput.current?.focus());
+        setMenu(false);
+        requestAnimationFrame(() => {
+          const options = searchInput.current?.closest("details");
+          if (options) options.open = true;
+          searchInput.current?.focus();
+        });
       }
       if (event.key === "Escape") {
         setSearch("");
         setMenu(false);
-        document.querySelector(".adm-create-menu[open]")?.removeAttribute("open");
+        document.querySelector(".adm-page-options[open]")?.removeAttribute("open");
       }
     };
     window.addEventListener("keydown", shortcut);
@@ -406,8 +407,7 @@ export default function Administration({
     }, undefined, ["creation", "categories"].includes(prefs.page));
   };
   const page = prefs.page,
-    title = pages.find(([id]) => id === page)?.[1],
-    group = groups.find((g) => g.pages.some(([id]) => id === page))?.name;
+    title = pages.find(([id]) => id === page)?.[1];
   const events = [...(workspace.history ?? [])].sort((a, b) => b.at - a.at);
   const results = searchAdministration(workspace, search);
   const owner = (id: string) =>
@@ -430,33 +430,20 @@ export default function Administration({
     setPrefs({ ...prefs, blocks: order });
   }
   const globalTools = (<>
-    <div className="adm-topbar">
-      <nav aria-label="Fil d’Ariane">
-        <button onClick={() => go("overview")}>Administration</button> /{" "}
-        {group} / {title}
-      </nav>
-      <select
-        aria-label="Densité d’affichage"
-        value={prefs.density}
-        onChange={(e) => setPrefs({ ...prefs, density: e.target.value })}
-      >
-        <option value="comfortable">Confortable</option>
-        <option value="compact">Compacte</option>
-      </select>
-    </div>
-    <label className="c-field">
-      Recherche globale · Ctrl + K
+    <div className="adm-global-search">
       <input
+        aria-label="Recherche dans la campagne"
         ref={searchInput}
         type="search"
-        placeholder="Compétences, catégories, personnages, objets…"
+        placeholder="Rechercher dans la campagne…"
+        title="Rechercher dans la campagne (Ctrl + K)"
         value={search}
         onChange={(e) => {
           setSearch(e.target.value);
           setSearchLimit(40);
         }}
       />
-    </label>
+    </div>
     {search && (
       <div className="adm-search" aria-live="polite">
         {[
@@ -491,31 +478,36 @@ export default function Administration({
       </div>
     )}
   </>);
-  const globalActions = (<>
-    <button className="c-button" onClick={() => openPreview()}>
-      Voir comme un joueur
-    </button>
-    <details className="adm-create-menu">
-      <summary className="c-primary">
-        <Plus size={16} /> Créer
-      </summary>
-      <div>
-        {quickActions.map((action) => (
-          <button
-            key={action.label}
-            onClick={(event) => {
-              if (go(action.target))
-                event.currentTarget
-                  .closest("details")
-                  ?.removeAttribute("open");
-            }}
+  const pageOptions = (
+    <details className="adm-page-options" key={page}>
+      <summary>Options de la page</summary>
+      {page === "skills" && globalTools}
+      <div className="adm-toolbar">
+        <button onClick={() => openPreview()}>Voir comme un joueur</button>
+        <button
+          aria-pressed={prefs.favorites.includes(page)}
+          onClick={() => setPrefs({
+            ...prefs,
+            favorites: prefs.favorites.includes(page)
+              ? prefs.favorites.filter((id) => id !== page)
+              : [...prefs.favorites, page],
+          })}
+        >
+          {prefs.favorites.includes(page) ? "Retirer des favoris" : "Ajouter aux favoris"}
+        </button>
+        <label>Densité d’affichage
+          <select
+            aria-label="Densité d’affichage"
+            value={prefs.density}
+            onChange={(e) => setPrefs({ ...prefs, density: e.target.value })}
           >
-            {action.label}
-          </button>
-        ))}
+            <option value="comfortable">Confortable</option>
+            <option value="compact">Compacte</option>
+          </select>
+        </label>
       </div>
     </details>
-  </>);
+  );
   if (!loaded) return <p>Chargement de l’administration…</p>;
   return (
     <>
@@ -529,14 +521,14 @@ export default function Administration({
         aria-controls="admin-navigation"
         onClick={() => setMenu(!menu)}
       >
-        ☰ Administration
+        Rubriques MJ
       </button>
       <aside
         id="admin-navigation"
         className={`adm-sidebar ${menu ? "is-open" : ""}`}
       >
         <div className="adm-sidebar-brand">
-          <p className="c-eyebrow">Atelier du maître du jeu</p>
+          <p className="c-eyebrow">Administration de campagne</p>
           <strong>{workspace.campaign.name}</strong>
         </div>
         <div className="adm-sidebar-tools">
@@ -554,17 +546,7 @@ export default function Administration({
             }}
           >
             <Home size={18} />
-            <span>Accueil</span>
-          </button>
-          <button
-            title="Recherche globale (Ctrl + K)"
-            aria-label="Recherche globale (Ctrl + K)"
-            onClick={() => searchInput.current?.focus()}
-          >
-            <Search size={18} />
-            <span>
-              Rechercher <kbd>Ctrl K</kbd>
-            </span>
+            <span>Retour à la campagne</span>
           </button>
           <button
             className="adm-collapse-toggle"
@@ -581,10 +563,9 @@ export default function Administration({
             ) : (
               <PanelLeftClose size={18} />
             )}
-            <span>Réduire</span>
+            <span>{prefs.collapsed ? "Déplier" : "Réduire"}</span>
           </button>
         </div>
-        {narrow && <div className="adm-mobile-tools">{globalTools}{globalActions}</div>}
         <nav aria-label="Administration">
           {prefs.favorites.length > 0 && (
             <section className="adm-favorites adm-nav-group">
@@ -592,11 +573,14 @@ export default function Administration({
                 className="adm-group-toggle adm-favorites-toggle"
                 title="Favoris"
                 aria-label="Favoris"
+                aria-expanded={favoritesOpen}
+                aria-controls="admin-favorites"
+                onClick={() => setFavoritesOpen(!favoritesOpen)}
               >
                 <Star size={18} />
                 <span>Favoris</span>
               </button>
-              <div className="adm-group-pages">
+              <div id="admin-favorites" className="adm-group-pages" hidden={!favoritesOpen}>
                 {prefs.favorites.map((id) => (
                   <button
                     key={id}
@@ -652,21 +636,7 @@ export default function Administration({
                       >
                         {label}
                       </button>
-                      <button
-                        className="adm-star"
-                        aria-label={`${prefs.favorites.includes(id) ? "Retirer" : "Ajouter"} ${label} des favoris`}
-                        aria-pressed={prefs.favorites.includes(id)}
-                        onClick={() =>
-                          setPrefs({
-                            ...prefs,
-                            favorites: prefs.favorites.includes(id)
-                              ? prefs.favorites.filter((p) => p !== id)
-                              : [...prefs.favorites, id],
-                          })
-                        }
-                      >
-                        {prefs.favorites.includes(id) ? "★" : "☆"}
-                      </button>
+
                     </div>
                   ))}
                 </div>
@@ -676,12 +646,12 @@ export default function Administration({
         </nav>
       </aside>
       <section className="adm-main" aria-busy={busy}>
-        {!narrow && globalTools}
         <header className="adm-heading">
-          {!narrow && globalActions}
           <h1>{title}</h1>
+          {pageOptions}
           {dirty && <span role="status">Modifications non enregistrées</span>}
         </header>
+        {page !== "skills" && globalTools}
         {busy && <p role="status">Enregistrement en cours…</p>}
         {error && (
           <p role="alert" className="c-alert">
@@ -748,18 +718,7 @@ export default function Administration({
                           {action.label}
                         </button>
                       ))}
-                      <button
-                        className="c-button"
-                        onClick={() => go("characters")}
-                      >
-                        Ouvrir les personnages
-                      </button>
-                      <button
-                        className="c-button"
-                        onClick={() => go("rules")}
-                      >
-                        Modifier les règles
-                      </button>
+
                     </div>
                   ) : (
                     <>
@@ -840,7 +799,7 @@ export default function Administration({
                 autoFocus={create}
                 name="username"
                 required
-                placeholder="Pseudo du joueur"
+                placeholder="Pseudo du compte existant"
                 aria-label="Pseudo du joueur"
               />
               <button disabled={busy} className="c-primary">
@@ -901,24 +860,15 @@ export default function Administration({
                         <tr key={m.id}>
                           <td>{m.username}</td>
                           <td>
-                            {chars.length}
-                            {chars.map((c) => (
-                              <button
-                                key={c.id}
-                                onClick={() => onOpenCharacter(c)}
-                              >
-                                {c.name}
+                            {chars.length === 1 ? (
+                              <button onClick={() => onOpenCharacter(chars[0])}>{chars[0].name}</button>
+                            ) : chars.length > 1 ? (
+                              <button onClick={() => go({ page: "characters", player: m.id })}>
+                                {chars.length} personnages
                               </button>
-                            ))}
+                            ) : "Aucun"}
                           </td>
                           <td>
-                            <button
-                              onClick={() =>
-                                go({ page: "characters", player: m.id })
-                              }
-                            >
-                              Voir les personnages
-                            </button>
                             <button className="adm-secondary-action"
                               disabled={
                                 busy ||
@@ -1181,6 +1131,7 @@ export default function Administration({
               key={`${page}:${epoch}`}
               {...common}
               magic={page === "magic"}
+              onOpenCharacter={onOpenCharacter}
               perform={perform}
             />
             <details className="adm-library-settings"><summary>Configurer le catalogue</summary>
@@ -1324,12 +1275,13 @@ export default function Administration({
                   <button
                     type="button"
                     className="c-button"
+                    disabled={points === 2 || busy}
                     onClick={() => {
                       setPoints(2);
                       mark(true);
                     }}
                   >
-                    Restaurer la valeur par défaut
+                    Utiliser la valeur par défaut (2 points)
                   </button>
 
                 </div>

@@ -3,6 +3,7 @@ import {
   cloneElement,
   useEffect,
   useId,
+  useRef,
   useState,
   type ReactElement,
 } from "react";
@@ -27,7 +28,6 @@ import {
   type SkillTemplate,
 } from "../../lib/skill-editor";
 import SkillTree from "../skill-tree";
-import DetailSidePanel from "../detail-side-panel";
 import { skillPath } from "./navigation";
 
 function Field({
@@ -108,19 +108,13 @@ export default function Skills({
     target?.className ||
     target?.owner
   );
-  const [selection, setSelection] = useRememberedValue(
-    `${storageKey}:skills:selection`,
-    target?.selected ?? "",
-    direct || initialCreate,
-  );
-  const initialNode = workspace.tree.nodes.find(
-    (node) => node.id === selection,
-  );
+  const initialNode = workspace.tree.nodes.find((node) => node.id === target?.selected);
+  const formId = useId();
   const initialFamily =
     initialNode?.family ??
     (activeFamilies.includes(target?.family as Family)
       ? (target!.family as Family)
-      : "Lames");
+      : "");
   const [branch, setBranch] = useRememberedValue<string>(
     `${storageKey}:skills:family`,
     target?.status === "archived" && !target.family ? "" : initialFamily,
@@ -187,14 +181,21 @@ export default function Skills({
     "",
     direct,
   );
-  const [preview, setPreview] = useState(false),
-    [error, setError] = useState(""),
+  const [error, setError] = useState(""),
     [notice, setNotice] = useState(""),
     [saving, setSaving] = useState(false);
   const [selected, setSelected] = useState<string[]>([]),
     [bulkCost, setBulkCost] = useState(1),
     [prerequisiteQuery, setPrerequisiteQuery] = useState("");
   const [quickEdit, setQuickEdit] = useState(false);
+  const editorTitle = useRef<HTMLHeadingElement>(null);
+  const lastTrigger = useRef<HTMLElement | null>(null);
+  const draftId = nodeDraft?.id;
+  useEffect(() => {
+    if (!active) return;
+    if (draftId) editorTitle.current?.focus();
+    else if (lastTrigger.current?.isConnected) lastTrigger.current.focus();
+  }, [draftId, active]);
   const locked = busy || saving;
   const original = nodeDraft
     ? treeDraft.nodes.find((node) => node.id === nodeDraft.id)
@@ -206,9 +207,8 @@ export default function Skills({
   useEffect(() => {
     onDirty(nodeChanged || treeChanged);
   }, [nodeChanged, treeChanged, onDirty]);
-  useEffect(() => {
-    setSelection(nodeDraft?.id ?? "");
-  }, [nodeDraft, setSelection]);
+  const searchText = (text: string) => text.normalize("NFD").replace(/\p{M}/gu, "").toLocaleLowerCase();
+  const searchTerm = searchText(query.trim());
   const nodes = treeDraft.nodes
     .filter(
       (node) =>
@@ -216,7 +216,7 @@ export default function Skills({
         (!scopeRace || node.race === scopeRace) &&
         (!scopeClass || node.className === scopeClass) &&
         (!scopeCharacter || node.characterId === scopeCharacter) &&
-        node.name.toLocaleLowerCase().includes(query.toLocaleLowerCase()) &&
+        searchText(`${node.name} ${node.description} ${node.family || ""}`).includes(searchTerm) &&
         (!status ||
           (status === "archived"
             ? node.archived
@@ -227,8 +227,7 @@ export default function Skills({
                 : !node.archived)) &&
         (!level || node.level === Number(level)) &&
         (!cost || node.cost === Number(cost)) &&
-        (!path || skillPath(node) === path) &&
-        (!preview || (!node.draft && !node.archived)),
+        (!path || skillPath(node) === path),
     )
     .sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
   const choices = (kind: "race" | "class") =>
@@ -275,6 +274,7 @@ export default function Skills({
         !confirm("Abandonner les modifications de cette compétence ?"))
     )
       return;
+    if (node && !nodeDraft && document.activeElement instanceof HTMLElement) lastTrigger.current = document.activeElement;
     setNodeDraft(node ? structuredClone(node) : null);
     setPrerequisiteQuery("");
     setError("");
@@ -322,7 +322,7 @@ export default function Skills({
         return false;
       }
       setTreeDraft(null);
-      if (edited) setNodeDraft(structuredClone(edited));
+      if (edited) setNodeDraft(null);
       setSelected([]);
       setNotice("Modifications enregistrées.");
       return true;
@@ -389,6 +389,7 @@ export default function Skills({
       ),
     });
   }
+  const filters = [!embedded && branch, status !== "active" && (status || "Tous les états"), path, level, cost, !embedded && scopeLabel].filter(Boolean);
   const prerequisites = nodeDraft
     ? prerequisiteOptions(treeDraft, nodeDraft)
     : [];
@@ -407,7 +408,8 @@ export default function Skills({
           </p>
         </header>
       )}
-      <div className="adm-toolbar">
+      <div className="adm-skill-searchbar" hidden={!!nodeDraft}>
+        <input type="search" aria-label="Rechercher une compétence" placeholder="Rechercher une compétence…" value={query} onChange={event => setQuery(event.target.value)} />
         <button
           type="button"
           className="c-primary"
@@ -416,32 +418,6 @@ export default function Skills({
         >
           Créer une compétence
         </button>
-        <details className="adm-skill-options"><summary>Affichage et retouches</summary><div className="adm-toolbar">
-        <button
-          type="button"
-          className="c-button"
-          onClick={() => setView(view === "cards" ? "table" : "cards")}
-        >
-          {view === "cards" ? "Vue en liste" : "Voir la progression"}
-        </button>
-        <button
-          type="button"
-          className="c-button"
-          aria-pressed={quickEdit}
-          disabled={locked || !!nodeDraft}
-          onClick={() => setQuickEdit(!quickEdit)}
-        >
-          Retouches rapides
-        </button>
-        <button
-          type="button"
-          className="c-button"
-          aria-pressed={preview}
-          onClick={() => setPreview(!preview)}
-        >
-          Aperçu publié
-        </button>
-        </div></details>
         {treeChanged && !nodeDraft && (
           <button
             type="button"
@@ -464,7 +440,7 @@ export default function Skills({
           {error}
         </p>
       )}
-      {!!selected.filter((id) => nodes.some((node) => node.id === id))
+      {quickEdit && !nodeDraft && !!selected.filter((id) => nodes.some((node) => node.id === id))
         .length && (
         <div className="adm-toolbar adm-skill-bulk">
           <span>
@@ -505,14 +481,27 @@ export default function Skills({
         </div>
       )}
       <div className="adm-skill-layout" data-editing={!!nodeDraft}>
-        <div className="adm-skill-list">
-          <div className="adm-filters">
-            <input
-              aria-label="Rechercher une compétence"
-              placeholder="Rechercher une compétence"
-              value={query}
-              onChange={(event) => setQuery(event.target.value)}
-            />
+        <div className="adm-skill-list" hidden={!!nodeDraft}>
+          <details className="adm-skill-tools">
+            <summary>Filtres et affichage{filters.length ? ` (${filters.length})` : ""}{quickEdit ? " · Modification groupée" : view === "cards" ? " · Arbre" : ""}</summary>
+            <div className="adm-filters">
+              <label>Affichage
+                <select
+                  aria-label="Affichage des compétences"
+                  value={quickEdit ? "edit" : view}
+                  disabled={locked || !!nodeDraft}
+                  onChange={(event) => {
+                    const mode = event.target.value;
+                    setSelected([]);
+                    setQuickEdit(mode === "edit");
+                    setView(mode === "cards" ? "cards" : "table");
+                  }}
+                >
+                  <option value="cards">Arbre de progression</option>
+                  <option value="table">Liste</option>
+                  <option value="edit">Modifier et réordonner la liste</option>
+                </select>
+              </label>
             {!embedded && (
               <select
                 aria-label="Famille"
@@ -573,8 +562,7 @@ export default function Skills({
               </select>
             </Field>
           )}
-          <details className="adm-skill-options">
-            <summary>Filtres avancés</summary>
+
             <div className="adm-filters">
               <select
                 aria-label="Voie"
@@ -609,6 +597,18 @@ export default function Skills({
                 onChange={(event) => setCost(event.target.value)}
               />
             </div>
+            {!!filters.length && <button type="button" className="c-link" onClick={() => {
+              if (!embedded) {
+                setBranch("");
+                setScopeRace("");
+                setScopeClass("");
+                setScopeCharacter("");
+              }
+              setStatus(embedded && scopeCategory?.archived ? "archived" : "active");
+              setPath("");
+              setLevel("");
+              setCost("");
+            }}>Réinitialiser les filtres</button>}
           </details>
           {scopeLabel && !embedded && (
             <p className="c-muted">
@@ -625,11 +625,7 @@ export default function Skills({
               </button>
             </p>
           )}
-          {preview && (
-            <p className="c-muted">
-              Seules les compétences publiées sont affichées.
-            </p>
-          )}
+          <p className="adm-result-count" role="status">{nodes.length} compétence{nodes.length === 1 ? "" : "s"}{!embedded && branch ? ` · ${branch}` : ""}</p>
           {view === "cards" && !quickEdit ? (
             <SkillTree
               nodes={nodes}
@@ -643,7 +639,7 @@ export default function Skills({
             />
           ) : (
             <>
-              {!!nodes.length && (
+              {quickEdit && !!nodes.length && (
                 <label className="adm-skill-select-all">
                   <input
                     type="checkbox"
@@ -664,7 +660,7 @@ export default function Skills({
               <ul className="adm-skill-rows">
                 {nodes.map((node, index) => (
                   <li key={node.id} data-selected={nodeDraft?.id === node.id}>
-                    <input
+                    {quickEdit && <input
                       type="checkbox"
                       aria-label={`Sélectionner ${node.name}`}
                       checked={selected.includes(node.id)}
@@ -676,7 +672,7 @@ export default function Skills({
                             : selected.filter((id) => id !== node.id),
                         )
                       }
-                    />
+                    />}
                     <div className="adm-skill-row-content">
                       {quickEdit && !nodeDraft ? (
                         <input
@@ -703,21 +699,11 @@ export default function Skills({
                           onClick={() => openNode(node)}
                         >
                           <strong>{node.name}</strong>
-                          <span>
-                            {node.archived
-                              ? "Archivée"
-                              : node.draft
-                                ? "Brouillon"
-                                : "Publiée"}{" "}
-                            ·{" "}
-                            {node.cost === 0
-                              ? "Gratuit"
-                              : `${node.cost} pt${node.cost === 1 ? "" : "s"}`}{" "}
-                            · Niveau {node.level}
-                          </span>
+                          <span>{[node.family, `Niv. ${node.level}`, node.cost ? `${node.cost} pt${node.cost > 1 ? "s" : ""}` : "Gratuit", node.archived ? "Archivée" : node.draft ? "Brouillon" : ""].filter(Boolean).join(" · ")}</span>
+                          {node.description && <span className="adm-skill-excerpt">{node.description}</span>}
                         </button>
                       )}
-                      {node.requires.length > 0 && (
+                      {quickEdit && node.requires.length > 0 && (
                         <p className="adm-skill-chain">
                           Après{" "}
                           {node.requires
@@ -753,7 +739,7 @@ export default function Skills({
                         </div>
                       )}
                     </div>
-                    {!nodeDraft && (
+                    {quickEdit && !nodeDraft && (
                       <div className="adm-skill-order">
                         <button
                           type="button"
@@ -778,23 +764,29 @@ export default function Skills({
               </ul>
               {!nodes.length && (
                 <p className="c-muted">
-                  Aucune compétence. Créez un trait, un bonus ou une capacité.
+                  Aucun résultat pour cette recherche ou ces filtres.
                 </p>
               )}
             </>
           )}
         </div>
         {nodeDraft && (
-          <DetailSidePanel
-            id="admin-skill-editor"
-            title={nodeDraft.name || "Nouvelle compétence"}
-            open={active}
-            busy={locked}
-            error={error}
-            focusKey={nodeDraft.id}
-            onClose={() => openNode(null)}
-          >
+          <section id="admin-skill-editor" className="adm-skill-editor" hidden={!active} onKeyDown={event => {
+            if (event.key === "Escape" && !event.defaultPrevented) openNode(null);
+          }}>
+            <div className="adm-editor-controls">
+              <button type="button" className="c-link" disabled={locked} onClick={() => openNode(null)}>← Retour à la liste</button>
+              <button type="submit" form={formId}
+                className="c-primary"
+                disabled={locked || (!original && ownerArchived) || (!nodeChanged && !treeChanged)}
+              >
+                {locked ? "Enregistrement…" : "Enregistrer"}
+              </button>
+            </div>
+            <h2 ref={editorTitle} tabIndex={-1}>{original?.name || "Nouvelle compétence"}</h2>
+            {error && <p className="c-sheet-error" role="alert">{error}</p>}
             <form
+              id={formId}
               className="c-editor-form adm-skill-form"
               onSubmit={(event) => {
                 event.preventDefault();
@@ -803,29 +795,14 @@ export default function Skills({
             >
               <fieldset disabled={locked}>
                 {!original && (
-                  <div
-                    className="adm-skill-templates"
-                    aria-label="Modèle de compétence"
-                  >
-                    {skillTemplates.map((model) => (
-                      <button
-                        type="button"
-                        key={model.id}
-                        aria-pressed={
-                          model.id ===
-                          (nodeDraft.kind === "stat"
-                            ? "stat"
-                            : nodeDraft.cost === 0
-                              ? "innate"
-                              : "unlock")
-                        }
-                        onClick={() => template(model.id)}
-                      >
-                        <strong>{model.name}</strong>
-                        <small>{model.description}</small>
-                      </button>
-                    ))}
-                  </div>
+                  <Field label="Modèle de compétence">
+                    <select
+                      value={nodeDraft.kind === "stat" ? "stat" : nodeDraft.cost === 0 ? "innate" : "unlock"}
+                      onChange={(event) => template(event.target.value as SkillTemplate)}
+                    >
+                      {skillTemplates.map(model => <option key={model.id} value={model.id}>{model.name}</option>)}
+                    </select>
+                  </Field>
                 )}
                 {(nodeDraft.race || nodeDraft.className) && (
                   <p className="c-muted">
@@ -852,7 +829,7 @@ export default function Skills({
                 </Field>
                 <Field label="Description et effets">
                   <textarea
-                    rows={5}
+                    rows={3}
                     maxLength={3000}
                     value={nodeDraft.description}
                     onChange={(event) =>
@@ -1151,8 +1128,8 @@ export default function Skills({
                   </Field>
                 </details>
                 {original && (
-                  <div className="adm-skill-impact">
-                    <strong>Effet sur les personnages</strong>
+                  <details className="adm-skill-options">
+                    <summary>Effet sur les personnages</summary>
                     <p>
                       Acquise par {acquired.length} personnage
                       {acquired.length === 1 ? "" : "s"}. Les bonus acquis et
@@ -1170,25 +1147,11 @@ export default function Skills({
                         texte seront actualisés.
                       </p>
                     )}
-                  </div>
+                  </details>
                 )}
-                <div className="c-form-actions adm-skill-save">
-                  <button
-                    className="c-primary"
-                    disabled={locked || (!original && ownerArchived) || (!nodeChanged && !treeChanged)}
-                  >
-                    {locked ? "Enregistrement…" : "Enregistrer"}
-                  </button>
-                  <button
-                    type="button"
-                    className="c-button"
-                    onClick={() => openNode(null)}
-                  >
-                    Fermer
-                  </button>
-                </div>
+
                 {original && (
-                  <div className="adm-toolbar">
+                  <details className="adm-skill-options"><summary>Autres actions</summary><div className="adm-toolbar">
                     <button
                       type="button"
                       className="c-button"
@@ -1234,11 +1197,11 @@ export default function Skills({
                             : "de classe"}
                         </button>
                       )}
-                  </div>
+                  </div></details>
                 )}
               </fieldset>
             </form>
-          </DetailSidePanel>
+          </section>
         )}
       </div>
     </section>
